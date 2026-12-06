@@ -338,7 +338,7 @@ function exemplo(){
 
 /* ---------- estado e sincronização ---------- */
 let D={agenda:[],atendimentos:[],clientes:[]},fila=ler('fila_v2',[]),enviando=false,falhou=false;
-function normalizar(){D.atendimentos.forEach(p=>p.valor=num(p.valor))}
+function normalizar(){D.atendimentos.forEach(p=>p.valor=typeof p.valor==='number'?p.valor:num(p.valor))}
 function aplicar(o){
   if(o.op==='agendar'){const i=D.agenda.findIndex(x=>x.id===o.dados.id);if(i>=0)Object.assign(D.agenda[i],o.dados);else D.agenda.push({...o.dados});salvarCliente({nome:o.dados.cliente,telefone:o.dados.telefone})}
   else if(o.op==='atualizar'){const x=D.agenda.find(x=>x.id===o.id);if(x)Object.assign(x,o.campos);if(o.campos.cliente)salvarCliente({nome:o.campos.cliente,telefone:o.campos.telefone})}
@@ -350,7 +350,7 @@ function aplicar(o){
 }
 const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
 const tel8=t=>String(t||'').replace(/\D/g,'').replace(/^55(?=\d{10,11}$)/,'');
-function acharCliente(c){const t=tel8(c.telefone);return (t&&D.clientes.find(k=>tel8(k.telefone)===t))||D.clientes.find(k=>norm(k.nome)===norm(c.nome))}
+function acharCliente(c){if(c.id_cliente){const k=D.clientes.find(k=>k.id===c.id_cliente);if(k)return k}const t=tel8(c.telefone);return (t&&D.clientes.find(k=>tel8(k.telefone)===t))||D.clientes.find(k=>norm(k.nome)===norm(c.nome)&&(!t||!k.telefone))}
 function salvarCliente(c){if(!c||!c.nome)return;const x=acharCliente(c);if(x){if(c.telefone)x.telefone=c.telefone;if(c.aniversario)x.aniversario=c.aniversario}else D.clientes.push({nome:c.nome.trim(),telefone:c.telefone||'',aniversario:c.aniversario||''})}
 function op(o){
   aplicar(o);
@@ -366,8 +366,10 @@ async function enviar(){
     const j=await r.json();
     if(!j.ok)throw new Error(j.erro||'erro');
     fila=fila.slice(lote.length);guardar('fila_v2',fila);falhou=false;
+    if(j.rejeitados&&j.rejeitados.length){aviso((j.rejeitados.length===1?'A planilha recusou uma alteração: ':'A planilha recusou '+j.rejeitados.length+' alterações. Primeira: ')+j.rejeitados[0].motivo);setTimeout(carregar,2600)}
   }catch(e){falhou=true}
   enviando=false;estado();
+  if(fila.length&&!falhou)enviar();
 }
 async function carregar(){
   if(DEMO){D=ler('demo_v2',null)||exemplo();normalizar();$('demo').hidden=false;estado(true);mostrar();return}
@@ -376,7 +378,7 @@ async function carregar(){
   try{
     const r=await fetch(API_URL+'?pin='+encodeURIComponent(PIN)+'&t='+Date.now(),{cache:'no-store'});
     const j=await r.json();
-    if(!j.ok){if(j.erro==='pin'){PIN='';guardar('pin_v2','');pedirPin(true);return}$('err').textContent='A planilha respondeu com erro.';$('err').hidden=false;return}
+    if(!j.ok){if(j.erro==='pin'){PIN='';guardar('pin_v2','');pedirPin(true);return}$('err').textContent='A planilha respondeu com erro'+(j.detalhe?': '+j.detalhe:'.');$('err').hidden=false;return}
     D={agenda:j.agenda||[],atendimentos:j.atendimentos||[],clientes:j.clientes||[]};
     fila.forEach(aplicar);normalizar();guardar('cache_v2',D);estado(true);
   }catch(e){D=ler('cache_v2',D);normalizar();if(fila.length)falhou=true;estado(false)}
@@ -453,8 +455,9 @@ function vAgenda(){
         }
         if(fechavel(x))corpo+=`<button class="pay" data-fechar="${esc(x.id)}">Fechar atendimento</button>`;
       }
-      const cx=acharCliente({nome:x.cliente,telefone:x.telefone});
-      const ant=D.atendimentos.filter(p=>p.veio!=='nao'&&norm(p.cliente)===norm(x.cliente)&&p.id_agenda!==x.id&&deData(p.data)<=deData(x.data)).sort((a,b)=>deData(b.data)-deData(a.data));
+      const cx=acharCliente({id_cliente:x.id_cliente,nome:x.cliente,telefone:x.telefone});
+      const mesma=p=>p.id_cliente&&x.id_cliente?p.id_cliente===x.id_cliente:norm(p.cliente)===norm(x.cliente);
+      const ant=D.atendimentos.filter(p=>p.veio!=='nao'&&mesma(p)&&p.id_agenda!==x.id&&deData(p.data)<=deData(x.data)).sort((a,b)=>deData(b.data)-deData(a.data));
       corpo+=`<p class="info hist">${ant.length?`💇 ${ant.length+1}ª visita · última em ${esc(String(ant[0].data).slice(0,5))}: ${esc(ant[0].servico)}`:'✨ Primeira visita registrada'}${cx&&cx.aniversario?` · 🎂 ${esc(String(cx.aniversario).slice(0,5))}`:''}</p>`;
       corpo+=`<div class="mini">${x.telefone?`<span>${esc(foneBonito(x.telefone))}</span>`:''}<button data-edit="${esc(x.id)}">Editar</button><button class="del${apagarId===x.id?' sure':''}" data-del="${esc(x.id)}">${apagarId===x.id?'Toque de novo para apagar':'Apagar'}</button></div>`;
     }
@@ -516,16 +519,14 @@ function abrirAg(m,x){
 function sugerir(){
   const q=norm($('aNome').value);
   if(q.length<2||modo==='remarcar'){$('sugs').innerHTML='';return}
-  const l=D.clientes.filter(c=>norm(c.nome).includes(q)&&norm(c.nome)!==q).slice(0,4);
-  const exato=D.clientes.find(c=>norm(c.nome)===q);
-  if(exato)preencher(exato,true);
-  $('sugs').innerHTML=l.map(c=>`<button type="button" data-cli="${esc(c.nome)}"><b>${esc(c.nome)}</b><span>${c.telefone?esc(foneBonito(c.telefone)):'sem telefone'}${c.aniversario?' · 🎂 '+esc(String(c.aniversario).slice(0,5)):''}</span></button>`).join('');
+  const l=D.clientes.filter(c=>norm(c.nome).includes(q)).sort((a,b)=>(norm(a.nome)===q?0:1)-(norm(b.nome)===q?0:1)).slice(0,4);
+  $('sugs').innerHTML=l.map(c=>`<button type="button" data-cli="${esc(c.id||c.nome)}"><b>${esc(c.nome)}</b><span>${c.telefone?esc(foneBonito(c.telefone)):'sem telefone'}${c.aniversario?' · 🎂 '+esc(String(c.aniversario).slice(0,5)):''}</span></button>`).join('');
 }
 function preencher(c,suave){$('aNome').value=c.nome;if(c.telefone&&(!suave||!$('aTel').value))$('aTel').value=foneBonito(c.telefone);if(c.aniversario&&(!suave||!$('aNiver').value))$('aNiver').value=String(c.aniversario).slice(0,5);$('sugs').innerHTML='';$('sugTel').innerHTML=''}
 $('aNome').oninput=sugerir;
-$('sugs').onclick=e=>{const b=e.target.closest('[data-cli]');if(!b)return;const c=D.clientes.find(k=>k.nome===b.dataset.cli);if(c)preencher(c,false)};
-$('aTel').oninput=()=>{const t=tel8($('aTel').value);const c=t.length>=10&&D.clientes.find(k=>tel8(k.telefone)===t);$('sugTel').innerHTML=c&&norm(c.nome)!==norm($('aNome').value)?`<button type="button" data-cli="${esc(c.nome)}"><b>Esse WhatsApp é da ${esc(c.nome)}</b><span>Toque para usar o nome dela</span></button>`:''};
-$('sugTel').onclick=e=>{const b=e.target.closest('[data-cli]');if(!b)return;const c=D.clientes.find(k=>k.nome===b.dataset.cli);if(c)preencher(c,false)};
+$('sugs').onclick=e=>{const b=e.target.closest('[data-cli]');if(!b)return;const c=D.clientes.find(k=>(k.id||k.nome)===b.dataset.cli);if(c)preencher(c,false)};
+$('aTel').oninput=()=>{const t=tel8($('aTel').value);const c=t.length>=10&&D.clientes.find(k=>tel8(k.telefone)===t);$('sugTel').innerHTML=c&&norm(c.nome)!==norm($('aNome').value)?`<button type="button" data-cli="${esc(c.id||c.nome)}"><b>Esse WhatsApp é da ${esc(c.nome)}</b><span>Toque para usar o nome dela</span></button>`:''};
+$('sugTel').onclick=e=>{const b=e.target.closest('[data-cli]');if(!b)return;const c=D.clientes.find(k=>(k.id||k.nome)===b.dataset.cli);if(c)preencher(c,false)};
 $('aNiver').oninput=e=>{let d=e.target.value.replace(/\D/g,'').slice(0,4);e.target.value=d.length>2?d.slice(0,2)+'/'+d.slice(2):d};
 function lerNiver(){const v=$('aNiver').value.trim();if(!v)return '';const m=v.match(/^(\d{1,2})\/(\d{1,2})$/);if(!m)return null;const d=+m[1],mm=+m[2];if(d<1||d>31||mm<1||mm>12)return null;return pad(d)+'/'+pad(mm)}
 function salvarAg(){
@@ -541,10 +542,10 @@ function salvarAg(){
   if(!hora){aviso('Escolha o horário');return}
   if(tel&&!fone(tel)){aviso('Telefone com DDD, ex.: 61 99999-9999');return}
   const [y,m,d]=dIso.split('-').map(Number),data=pad(d)+'/'+pad(m)+'/'+y;
-  if(niver)op({op:'cliente',dados:{nome:modo==='novo'?nome:nome||'',telefone:tel,aniversario:niver}});
   if(modo==='novo')op({op:'agendar',dados:{id:novoId(),data,hora,cliente:nome,telefone:tel,servico:srv,status:'aguardando',lembrete:''}});
   else if(modo==='remarcar')op({op:'atualizar',id:alvoId,campos:{data,hora,status:'remarcado',lembrete:''}});
   else op({op:'atualizar',id:alvoId,campos:{data,hora,cliente:nome,telefone:tel,servico:srv}});
+  if(niver)op({op:'cliente',dados:{nome,telefone:tel,aniversario:niver}});
   $('sheetAg').hidden=true;
   const o=offset(data);if(o!==sel){sel=o;filtro='todos'}
   aberto=modo==='novo'?null:alvoId;mostrar();
