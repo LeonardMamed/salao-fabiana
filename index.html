@@ -117,6 +117,16 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 .mini .del.sure{color:var(--bad)}
 .two-in{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .bday .wa{margin-top:10px}
+.fix{display:block;margin-top:8px;background:none;border:0;color:var(--soft);font-size:16px;font-weight:700;text-decoration:underline;padding:8px 0;min-height:40px}
+.rdel{display:block;background:none;border:0;padding:6px 0 0;color:var(--soft);font-size:14px;font-weight:700;text-decoration:underline;min-height:32px}
+.rdel.sure{color:var(--bad)}
+.r.rb{width:100%;background:#fff;border:0;border-bottom:1px solid var(--line);text-align:left;font-weight:500;font-size:17px;cursor:pointer}
+.sugs{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.sugs:empty{display:none}
+.sugs button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;background:var(--panel);border:2px solid var(--line);border-radius:14px;padding:10px 14px;min-height:56px}
+.sugs button b{font-size:18px}
+.sugs button span{font-size:15px;color:var(--soft);font-weight:600}
+.hist{margin-top:12px;font-weight:600;color:var(--ink)}
 .big{font-size:clamp(44px,13vw,64px);font-weight:800;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap;margin:4px 0 6px}
 .lbl{color:var(--soft);font-size:17px;margin:0}
 .bars{display:flex;flex-direction:column;gap:10px;margin-top:14px}
@@ -203,6 +213,8 @@ nav.tabs button[aria-current=page]{color:var(--acc)}
     <h3>Aniversariantes da semana</h3>
     <div id="bdays"></div>
     <button class="add" id="niverAdd">+ Cadastrar aniversário</button>
+    <h3>Todos os aniversários</h3>
+    <div class="rows" id="allBdays"></div>
     <p class="note">Cadastre o aniversário ao marcar um horário ou no botão acima. No dia, aparece o botão "Mandar parabéns".</p>
   </section>
 
@@ -239,10 +251,11 @@ nav.tabs button[aria-current=page]{color:var(--acc)}
   <p class="lbl" id="agSub" hidden></p>
   <div id="agCli">
     <label for="aNome">Nome da cliente</label>
-    <input id="aNome" class="txt" type="text" list="clis" autocomplete="off" placeholder="Ex.: Ana Paula">
-    <datalist id="clis"></datalist>
+    <input id="aNome" class="txt" type="text" autocomplete="off" placeholder="Ex.: Ana Paula">
+    <div class="sugs" id="sugs"></div>
     <label for="aTel">WhatsApp dela (com DDD)</label>
     <input id="aTel" class="txt" type="tel" inputmode="tel" autocomplete="off" placeholder="61 99999-9999">
+    <div class="sugs" id="sugTel"></div>
     <div id="agSrvBox"><label for="aSrv">Serviço (se souber)</label>
     <input id="aSrv" class="txt" type="text" autocomplete="off" placeholder="Ex.: corte e escova"></div>
     <label for="aNiver" id="lNiver">Aniversário (se quiser)</label>
@@ -324,16 +337,21 @@ function exemplo(){
 }
 
 /* ---------- estado e sincronização ---------- */
-let D={agenda:[],atendimentos:[],clientes:[]},fila=ler('fila_v2',[]),enviando=false;
+let D={agenda:[],atendimentos:[],clientes:[]},fila=ler('fila_v2',[]),enviando=false,falhou=false;
 function normalizar(){D.atendimentos.forEach(p=>p.valor=num(p.valor))}
 function aplicar(o){
   if(o.op==='agendar'){const i=D.agenda.findIndex(x=>x.id===o.dados.id);if(i>=0)Object.assign(D.agenda[i],o.dados);else D.agenda.push({...o.dados});salvarCliente({nome:o.dados.cliente,telefone:o.dados.telefone})}
   else if(o.op==='atualizar'){const x=D.agenda.find(x=>x.id===o.id);if(x)Object.assign(x,o.campos);if(o.campos.cliente)salvarCliente({nome:o.campos.cliente,telefone:o.campos.telefone})}
-  else if(o.op==='apagar'){D.agenda=D.agenda.filter(x=>x.id!==o.id)}
+  else if(o.op==='apagar'){D.agenda=D.agenda.filter(x=>x.id!==o.id);D.atendimentos=D.atendimentos.filter(p=>p.id_agenda!==o.id)}
+  else if(o.op==='desfazer'){D.atendimentos=D.atendimentos.filter(p=>p.id_agenda!==o.id_agenda)}
+  else if(o.op==='apagarAt'){D.atendimentos=D.atendimentos.filter(p=>p.id!==o.id)}
   else if(o.op==='fechar'){const i=D.atendimentos.findIndex(p=>p.id===o.dados.id);const p={...o.dados,valor:num(o.dados.valor)};if(i>=0)D.atendimentos[i]=p;else D.atendimentos.push(p)}
   else if(o.op==='cliente'){salvarCliente(o.dados)}
 }
-function salvarCliente(c){if(!c||!c.nome)return;const x=D.clientes.find(k=>k.nome.trim().toLowerCase()===c.nome.trim().toLowerCase());if(x){if(c.telefone)x.telefone=c.telefone;if(c.aniversario)x.aniversario=c.aniversario}else D.clientes.push({nome:c.nome.trim(),telefone:c.telefone||'',aniversario:c.aniversario||''})}
+const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
+const tel8=t=>String(t||'').replace(/\D/g,'').replace(/^55(?=\d{10,11}$)/,'');
+function acharCliente(c){const t=tel8(c.telefone);return (t&&D.clientes.find(k=>tel8(k.telefone)===t))||D.clientes.find(k=>norm(k.nome)===norm(c.nome))}
+function salvarCliente(c){if(!c||!c.nome)return;const x=acharCliente(c);if(x){if(c.telefone)x.telefone=c.telefone;if(c.aniversario)x.aniversario=c.aniversario}else D.clientes.push({nome:c.nome.trim(),telefone:c.telefone||'',aniversario:c.aniversario||''})}
 function op(o){
   aplicar(o);
   if(DEMO){guardar('demo_v2',D)}
@@ -347,8 +365,8 @@ async function enviar(){
     const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({pin:PIN,ops:lote})});
     const j=await r.json();
     if(!j.ok)throw new Error(j.erro||'erro');
-    fila=fila.slice(lote.length);guardar('fila_v2',fila);
-  }catch(e){}
+    fila=fila.slice(lote.length);guardar('fila_v2',fila);falhou=false;
+  }catch(e){falhou=true}
   enviando=false;estado();
 }
 async function carregar(){
@@ -361,13 +379,13 @@ async function carregar(){
     if(!j.ok){if(j.erro==='pin'){PIN='';guardar('pin_v2','');pedirPin(true);return}$('err').textContent='A planilha respondeu com erro.';$('err').hidden=false;return}
     D={agenda:j.agenda||[],atendimentos:j.atendimentos||[],clientes:j.clientes||[]};
     fila.forEach(aplicar);normalizar();guardar('cache_v2',D);estado(true);
-  }catch(e){D=ler('cache_v2',D);normalizar();estado(false)}
+  }catch(e){D=ler('cache_v2',D);normalizar();if(fila.length)falhou=true;estado(false)}
   mostrar();
 }
 function estado(online){
   const d=new Date();
   if(online!==undefined)$('upd').textContent=(online?'Atualizado às ':'Sem internet. Última vez às ')+pad(d.getHours())+':'+pad(d.getMinutes());
-  $('err').hidden=!fila.length;
+  $('err').hidden=!(fila.length&&falhou);
   if(fila.length)$('err').textContent=`${fila.length} ${fila.length===1?'alteração esperando':'alterações esperando'} a internet para ir para a planilha. Pode continuar usando.`;
 }
 const fechadoDe=x=>D.atendimentos.find(p=>p.id_agenda===x.id);
@@ -381,7 +399,7 @@ function msgNiver(c){return `Feliz aniversário, ${primeiro(c.nome)}! 🎉 O ${N
 const wa=(t,m)=>{const f=fone(t);return f?`https://wa.me/${f}?text=${encodeURIComponent(m)}`:''};
 
 /* ---------- telas ---------- */
-let filtro='todos',aberto=null,sel=0,view='agenda',apagarId=null;
+let filtro='todos',aberto=null,sel=0,view='agenda',apagarId=null,apagarAt=null;
 function mostrar(){
   const alvo=view==='agenda'?comDias(sel):comDias(0);
   const nome=alvo.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});
@@ -424,8 +442,8 @@ function vAgenda(){
     const tag=f?(falta?`<span class="tg p-bad">Faltou</span>`:`<span class="tg p-ok">${IC.ck.replace('<svg','<svg class="ic"')}${val(f.valor)}</span>`):`<span class="tg ${ST[s].pill}">${ST[s].curto}</span>`;
     let corpo='';
     if(op){
-      if(falta){const l=wa(x.telefone,msgFalta(x));corpo=`<div class="done bad"><div class="dl"><b>${IC.xx}Faltou</b><span>Vale chamar para remarcar.</span></div></div>`+(l?`<a class="wa" href="${l}" target="_blank" rel="noopener">${IC.wa}Chamar para remarcar</a>`:'')}
-      else if(f)corpo=`<div class="done"><div class="dl"><b>${IC.ck}Atendida</b><span>${esc(f.servico)}</span>${f.anotacao?`<small>${esc(f.anotacao)}</small>`:''}</div><div class="dv"><b>${val(f.valor)}</b><span>${esc(f.forma)}</span></div></div>`;
+      if(falta){const l=wa(x.telefone,msgFalta(x));corpo=`<div class="done bad"><div class="dl"><b>${IC.xx}Faltou</b><span>Vale chamar para remarcar.</span></div></div>`+`<button class="fix" data-undo="${esc(x.id)}">Não faltou? Corrigir</button>`+(l?`<a class="wa" href="${l}" target="_blank" rel="noopener">${IC.wa}Chamar para remarcar</a>`:'')}
+      else if(f)corpo=`<div class="done"><div class="dl"><b>${IC.ck}Atendida</b><span>${esc(f.servico)}</span>${f.anotacao?`<small>${esc(f.anotacao)}</small>`:''}</div><div class="dv"><b>${val(f.valor)}</b><span>${esc(f.forma)}</span></div></div><button class="fix" data-undo="${esc(x.id)}">Errou algo? Corrigir fechamento</button>`;
       else{
         corpo+=s==='confirmado'?'':`<div class="st ${ST[s].pill}">${ST[s].txt}</div>`;
         if(sel>=0&&s!=='cancelado'){
@@ -435,6 +453,9 @@ function vAgenda(){
         }
         if(fechavel(x))corpo+=`<button class="pay" data-fechar="${esc(x.id)}">Fechar atendimento</button>`;
       }
+      const cx=acharCliente({nome:x.cliente,telefone:x.telefone});
+      const ant=D.atendimentos.filter(p=>p.veio!=='nao'&&norm(p.cliente)===norm(x.cliente)&&p.id_agenda!==x.id&&deData(p.data)<=deData(x.data)).sort((a,b)=>deData(b.data)-deData(a.data));
+      corpo+=`<p class="info hist">${ant.length?`💇 ${ant.length+1}ª visita · última em ${esc(String(ant[0].data).slice(0,5))}: ${esc(ant[0].servico)}`:'✨ Primeira visita registrada'}${cx&&cx.aniversario?` · 🎂 ${esc(String(cx.aniversario).slice(0,5))}`:''}</p>`;
       corpo+=`<div class="mini">${x.telefone?`<span>${esc(foneBonito(x.telefone))}</span>`:''}<button data-edit="${esc(x.id)}">Editar</button><button class="del${apagarId===x.id?' sure':''}" data-del="${esc(x.id)}">${apagarId===x.id?'Toque de novo para apagar':'Apagar'}</button></div>`;
     }
     const cls=f?(falta?' faltou':' feito'):'';
@@ -453,7 +474,7 @@ function vCaixa(){
   const fal=D.atendimentos.filter(p=>p.data===h&&p.veio==='nao').length;
   $('cxQtd').textContent=(l.length?`${l.length} ${l.length===1?'atendimento pago':'atendimentos pagos'}`:'Nenhum atendimento fechado ainda')+(fal?` · ${fal} ${fal===1?'faltou':'faltaram'}`:'');
   $('cxBars').innerHTML=barras(l);
-  $('cxList').innerHTML=l.length?l.map(p=>`<div class="r"><span class="h">${esc(p.hora)}</span><span>${esc(p.cliente)}<small>${esc(p.servico)} · ${esc(p.forma)}</small></span><span class="v">${brl(p.valor)}</span></div>`).join(''):'<p class="empty">Toque em "Fechar atendimento" na agenda depois de cada cliente.</p>';
+  $('cxList').innerHTML=l.length?l.map(p=>`<div class="r"><span class="h">${esc(p.hora)}</span><span>${esc(p.cliente)}<small>${esc(p.servico)} · ${esc(p.forma)}</small><button class="rdel${apagarAt===p.id?' sure':''}" data-delat="${esc(p.id)}">${apagarAt===p.id?'Toque de novo para apagar':'Apagar'}</button></span><span class="v">${brl(p.valor)}</span></div>`).join(''):'<p class="empty">Toque em "Fechar atendimento" na agenda depois de cada cliente.</p>';
 }
 function vMes(){
   const hj=comDias(0),mm=pad(hj.getMonth()+1)+'/'+hj.getFullYear();
@@ -469,6 +490,9 @@ function vMes(){
   const soma=f=>brl0(l.filter(p=>p.forma===f).reduce((a,p)=>a+p.valor,0));
   $('mesMsg').textContent=`Resumo de ${mes}:\nFaturamento: ${brl0(tot)}\nAtendimentos: ${l.length}\nServiço mais pedido: ${top?top[0]+' ('+top[1]+'x)':'nenhum ainda'}\nPix ${soma('Pix')} · Cartão ${soma('Cartão')} · Dinheiro ${soma('Dinheiro')}`;
   const prox=[];for(let n=0;n<7;n++){const d=comDias(n),k=pad(d.getDate())+'/'+pad(d.getMonth()+1);D.clientes.filter(c=>String(c.aniversario||'').slice(0,5)===k).forEach(c=>prox.push({...c,n,d}))}
+  const hj0=comDias(0);
+  const todos=D.clientes.filter(c=>/^\d{2}\/\d{2}/.test(String(c.aniversario||''))).map(c=>{const [dd,mo]=String(c.aniversario).split('/').map(Number);let d=new Date(hj0.getFullYear(),mo-1,dd,12);if(d<hj0)d=new Date(hj0.getFullYear()+1,mo-1,dd,12);return {...c,falta:Math.round((d-hj0)/86400000)}}).sort((a,b)=>a.falta-b.falta);
+  $('allBdays').innerHTML=todos.length?todos.map(c=>`<button class="r rb" data-niver="${esc(c.nome)}"><span class="h">${esc(String(c.aniversario).slice(0,5))}</span><span>${esc(c.nome)}<small>${c.falta===0?'hoje 🎉':c.falta===1?'amanhã':'em '+c.falta+' dias'}</small></span><span class="v" style="font-weight:700;color:var(--soft);text-decoration:underline">Editar</span></button>`).join(''):'<p class="empty">Nenhum aniversário cadastrado ainda.</p>';
   $('bdays').innerHTML=prox.length?prox.map(c=>{const l=c.n===0?wa(c.telefone,msgNiver(c)):'';return `<div class="bday"><div class="when">${c.n===0?'Hoje':c.n===1?'Amanhã':c.d.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric'})}</div><b>${esc(c.nome)}</b><div class="msg">${esc(msgNiver(c))}</div>${l?`<a class="wa" href="${l}" target="_blank" rel="noopener">${IC.wa}Mandar parabéns</a>`:''}</div>`}).join(''):'<p class="empty">Nenhuma aniversariante nos próximos 7 dias.</p>';
 }
 
@@ -486,10 +510,22 @@ function abrirAg(m,x){
   $('aNome').value=x?x.cliente:'';$('aTel').value=x?foneBonito(x.telefone||''):'';$('aSrv').value=x?(x.servico||''):'';
   $('aData').value=x&&m!=='remarcar'?isoDe(deData(x.data)):isoDe(comDias(Math.max(sel,0)));
   $('aHora').value=x&&m!=='remarcar'?x.hora:'';
-  $('clis').innerHTML=D.clientes.map(c=>`<option value="${esc(c.nome)}">`).join('');
+  $('sugs').innerHTML='';$('sugTel').innerHTML='';
   $('sheetAg').hidden=false;
 }
-$('aNome').oninput=()=>{const c=D.clientes.find(k=>k.nome.toLowerCase()===$('aNome').value.trim().toLowerCase());if(c&&c.telefone&&!$('aTel').value)$('aTel').value=foneBonito(c.telefone);if(c&&c.aniversario&&!$('aNiver').value)$('aNiver').value=String(c.aniversario).slice(0,5)};
+function sugerir(){
+  const q=norm($('aNome').value);
+  if(q.length<2||modo==='remarcar'){$('sugs').innerHTML='';return}
+  const l=D.clientes.filter(c=>norm(c.nome).includes(q)&&norm(c.nome)!==q).slice(0,4);
+  const exato=D.clientes.find(c=>norm(c.nome)===q);
+  if(exato)preencher(exato,true);
+  $('sugs').innerHTML=l.map(c=>`<button type="button" data-cli="${esc(c.nome)}"><b>${esc(c.nome)}</b><span>${c.telefone?esc(foneBonito(c.telefone)):'sem telefone'}${c.aniversario?' · 🎂 '+esc(String(c.aniversario).slice(0,5)):''}</span></button>`).join('');
+}
+function preencher(c,suave){$('aNome').value=c.nome;if(c.telefone&&(!suave||!$('aTel').value))$('aTel').value=foneBonito(c.telefone);if(c.aniversario&&(!suave||!$('aNiver').value))$('aNiver').value=String(c.aniversario).slice(0,5);$('sugs').innerHTML='';$('sugTel').innerHTML=''}
+$('aNome').oninput=sugerir;
+$('sugs').onclick=e=>{const b=e.target.closest('[data-cli]');if(!b)return;const c=D.clientes.find(k=>k.nome===b.dataset.cli);if(c)preencher(c,false)};
+$('aTel').oninput=()=>{const t=tel8($('aTel').value);const c=t.length>=10&&D.clientes.find(k=>tel8(k.telefone)===t);$('sugTel').innerHTML=c&&norm(c.nome)!==norm($('aNome').value)?`<button type="button" data-cli="${esc(c.nome)}"><b>Esse WhatsApp é da ${esc(c.nome)}</b><span>Toque para usar o nome dela</span></button>`:''};
+$('sugTel').onclick=e=>{const b=e.target.closest('[data-cli]');if(!b)return;const c=D.clientes.find(k=>k.nome===b.dataset.cli);if(c)preencher(c,false)};
 $('aNiver').oninput=e=>{let d=e.target.value.replace(/\D/g,'').slice(0,4);e.target.value=d.length>2?d.slice(0,2)+'/'+d.slice(2):d};
 function lerNiver(){const v=$('aNiver').value.trim();if(!v)return '';const m=v.match(/^(\d{1,2})\/(\d{1,2})$/);if(!m)return null;const d=+m[1],mm=+m[2];if(d<1||d>31||mm<1||mm>12)return null;return pad(d)+'/'+pad(mm)}
 function salvarAg(){
@@ -500,7 +536,7 @@ function salvarAg(){
   if(modo==='niver'){
     if(tel&&!fone(tel)){aviso('Telefone com DDD, ex.: 61 99999-9999');return}
     if(!niver){aviso('Escreva o dia e o mês do aniversário');return}
-    op({op:'cliente',dados:{nome,telefone:tel,aniversario:niver}});$('sheetAg').hidden=true;aviso('Aniversário salvo');return}
+    op({op:'cliente',dados:{nome,telefone:tel,aniversario:niver}});$('sheetAg').hidden=true;aviso('Aniversário salvo: '+niver);return}
   if(!dIso){aviso('Escolha o dia');return}
   if(!hora){aviso('Escolha o horário');return}
   if(tel&&!fone(tel)){aviso('Telefone com DDD, ex.: 61 99999-9999');return}
@@ -560,7 +596,8 @@ $('b0').onclick=()=>{sel=0;filtro='todos';aberto=null;mostrar()};
 $('b1').onclick=()=>{sel=1;filtro='todos';aberto=null;mostrar()};
 $('novo').onclick=()=>abrirAg('novo',null);
 $('list').onclick=e=>{
-  const t=e.target.closest('[data-lem],[data-resp],[data-fechar],[data-edit],[data-del],.hd');if(!t)return;
+  const t=e.target.closest('[data-lem],[data-resp],[data-fechar],[data-edit],[data-del],[data-undo],.hd');if(!t)return;
+  if(t.dataset.undo){op({op:'desfazer',id_agenda:t.dataset.undo});aviso('Fechamento desfeito. Pode fechar de novo.');return}
   const x=id=>D.agenda.find(a=>a.id===id);
   if(t.dataset.lem){const a=x(t.dataset.lem);if(a&&!a.lembrete)setTimeout(()=>op({op:'atualizar',id:a.id,campos:{lembrete:dia(comDias(0))}}),300);return}
   if(t.dataset.resp){const a=x(t.dataset.id);if(t.dataset.resp==='remarcar')abrirAg('remarcar',a);else{op({op:'atualizar',id:a.id,campos:{status:t.dataset.resp}});aviso(t.dataset.resp==='confirmado'?'Marcado como confirmado':'Marcado como cancelado')}return}
@@ -571,6 +608,7 @@ $('list').onclick=e=>{
 };
 $('pills').onclick=e=>{const b=e.target.closest('button');if(!b)return;const f=b.dataset.f;filtro=filtro===f?'todos':f;aberto=null;mostrar()};
 $('cxAdd').onclick=()=>abrir(null);
+$('cxList').onclick=e=>{const b=e.target.closest('[data-delat]');if(!b)return;if(apagarAt===b.dataset.delat){op({op:'apagarAt',id:b.dataset.delat});apagarAt=null;aviso('Pagamento apagado')}else{apagarAt=b.dataset.delat;mostrar()}};
 $('ways').onclick=e=>{const b=e.target.closest('button');if(!b)return;forma=b.dataset.f;document.querySelectorAll('#ways button').forEach(x=>x.setAttribute('aria-pressed',x===b))};
 $('came').onclick=e=>{const b=e.target.closest('button');if(!b)return;veio=b.dataset.c==='1';document.querySelectorAll('#came button').forEach(x=>x.setAttribute('aria-pressed',x===b));$('shMais').hidden=!veio;$('shOk').textContent=veio?'Salvar':'Salvar falta'};
 $('shNo').onclick=()=>$('sheet').hidden=true;
@@ -580,6 +618,7 @@ $('agNo').onclick=()=>$('sheetAg').hidden=true;
 $('sheetAg').onclick=e=>{if(e.target.id==='sheetAg')$('sheetAg').hidden=true};
 $('agOk').onclick=salvarAg;
 $('niverAdd').onclick=()=>abrirAg('niver',null);
+$('allBdays').onclick=e=>{const b=e.target.closest('[data-niver]');if(!b)return;const c=D.clientes.find(k=>k.nome===b.dataset.niver);if(c){abrirAg('niver',{cliente:c.nome,telefone:c.telefone,data:dia(comDias(0)),hora:''})}};
 $('ref').onclick=carregar;
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)carregar()});
 addEventListener('online',enviar);
