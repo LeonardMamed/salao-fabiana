@@ -202,7 +202,8 @@ nav.tabs button[aria-current=page]{color:var(--acc)}
     <div class="msg" id="mesMsg"></div>
     <h3>Aniversariantes da semana</h3>
     <div id="bdays"></div>
-    <p class="note">No dia do aniversário, aparece o botão "Mandar parabéns". Para o aniversário aparecer aqui, ele precisa estar na aba clientes da planilha, no formato dd/mm.</p>
+    <button class="add" id="niverAdd">+ Cadastrar aniversário</button>
+    <p class="note">Cadastre o aniversário ao marcar um horário ou no botão acima. No dia, aparece o botão "Mandar parabéns".</p>
   </section>
 
   <div class="foot"><span id="upd"></span><button id="ref">Atualizar</button></div>
@@ -242,10 +243,12 @@ nav.tabs button[aria-current=page]{color:var(--acc)}
     <datalist id="clis"></datalist>
     <label for="aTel">WhatsApp dela (com DDD)</label>
     <input id="aTel" class="txt" type="tel" inputmode="tel" autocomplete="off" placeholder="61 99999-9999">
-    <label for="aSrv">Serviço (se souber)</label>
-    <input id="aSrv" class="txt" type="text" autocomplete="off" placeholder="Ex.: corte e escova">
+    <div id="agSrvBox"><label for="aSrv">Serviço (se souber)</label>
+    <input id="aSrv" class="txt" type="text" autocomplete="off" placeholder="Ex.: corte e escova"></div>
+    <label for="aNiver" id="lNiver">Aniversário (se quiser)</label>
+    <input id="aNiver" class="txt" type="text" inputmode="numeric" autocomplete="off" placeholder="dia/mês, ex.: 15/03" maxlength="5">
   </div>
-  <div class="two-in">
+  <div class="two-in" id="agQuando">
     <div><label for="aData">Dia</label><input id="aData" class="txt" type="date"></div>
     <div><label for="aHora">Horário</label><input id="aHora" class="txt" type="time" step="300"></div>
   </div>
@@ -473,7 +476,10 @@ function vMes(){
 let modo=null,alvoId=null;
 function abrirAg(m,x){
   modo=m;alvoId=x?x.id:null;
-  $('agT').textContent=m==='novo'?'Novo horário':m==='remarcar'?'Remarcar horário':'Editar horário';
+  $('agT').textContent=m==='novo'?'Novo horário':m==='remarcar'?'Remarcar horário':m==='niver'?'Aniversário da cliente':'Editar horário';
+  $('agQuando').hidden=m==='niver';$('lNiver').textContent=m==='niver'?'Aniversário':'Aniversário (se quiser)';$('agSrvBox').hidden=m==='niver';
+  const cx=x&&D.clientes.find(k=>k.nome.trim().toLowerCase()===String(x.cliente).trim().toLowerCase());
+  $('aNiver').value=cx?String(cx.aniversario||'').slice(0,5):'';
   $('agSub').textContent=m==='remarcar'?`${x.cliente} · era ${x.data.slice(0,5)} às ${x.hora}`:'';
   $('agSub').hidden=m!=='remarcar';
   $('agCli').hidden=m==='remarcar';
@@ -483,14 +489,23 @@ function abrirAg(m,x){
   $('clis').innerHTML=D.clientes.map(c=>`<option value="${esc(c.nome)}">`).join('');
   $('sheetAg').hidden=false;
 }
-$('aNome').oninput=()=>{const c=D.clientes.find(k=>k.nome.toLowerCase()===$('aNome').value.trim().toLowerCase());if(c&&c.telefone&&!$('aTel').value)$('aTel').value=foneBonito(c.telefone)};
+$('aNome').oninput=()=>{const c=D.clientes.find(k=>k.nome.toLowerCase()===$('aNome').value.trim().toLowerCase());if(c&&c.telefone&&!$('aTel').value)$('aTel').value=foneBonito(c.telefone);if(c&&c.aniversario&&!$('aNiver').value)$('aNiver').value=String(c.aniversario).slice(0,5)};
+$('aNiver').oninput=e=>{let d=e.target.value.replace(/\D/g,'').slice(0,4);e.target.value=d.length>2?d.slice(0,2)+'/'+d.slice(2):d};
+function lerNiver(){const v=$('aNiver').value.trim();if(!v)return '';const m=v.match(/^(\d{1,2})\/(\d{1,2})$/);if(!m)return null;const d=+m[1],mm=+m[2];if(d<1||d>31||mm<1||mm>12)return null;return pad(d)+'/'+pad(mm)}
 function salvarAg(){
   const nome=$('aNome').value.trim(),tel=$('aTel').value.replace(/\D/g,''),srv=$('aSrv').value.trim(),dIso=$('aData').value,hora=$('aHora').value;
   if(modo!=='remarcar'&&!nome){aviso('Escreva o nome da cliente');return}
+  const niver=modo==='remarcar'?'':lerNiver();
+  if(niver===null){aviso('Aniversário no formato dia/mês, ex.: 15/03');return}
+  if(modo==='niver'){
+    if(tel&&!fone(tel)){aviso('Telefone com DDD, ex.: 61 99999-9999');return}
+    if(!niver){aviso('Escreva o dia e o mês do aniversário');return}
+    op({op:'cliente',dados:{nome,telefone:tel,aniversario:niver}});$('sheetAg').hidden=true;aviso('Aniversário salvo');return}
   if(!dIso){aviso('Escolha o dia');return}
   if(!hora){aviso('Escolha o horário');return}
   if(tel&&!fone(tel)){aviso('Telefone com DDD, ex.: 61 99999-9999');return}
   const [y,m,d]=dIso.split('-').map(Number),data=pad(d)+'/'+pad(m)+'/'+y;
+  if(niver)op({op:'cliente',dados:{nome:modo==='novo'?nome:nome||'',telefone:tel,aniversario:niver}});
   if(modo==='novo')op({op:'agendar',dados:{id:novoId(),data,hora,cliente:nome,telefone:tel,servico:srv,status:'aguardando',lembrete:''}});
   else if(modo==='remarcar')op({op:'atualizar',id:alvoId,campos:{data,hora,status:'remarcado',lembrete:''}});
   else op({op:'atualizar',id:alvoId,campos:{data,hora,cliente:nome,telefone:tel,servico:srv}});
@@ -564,6 +579,7 @@ $('shOk').onclick=salvar;
 $('agNo').onclick=()=>$('sheetAg').hidden=true;
 $('sheetAg').onclick=e=>{if(e.target.id==='sheetAg')$('sheetAg').hidden=true};
 $('agOk').onclick=salvarAg;
+$('niverAdd').onclick=()=>abrirAg('niver',null);
 $('ref').onclick=carregar;
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)carregar()});
 addEventListener('online',enviar);
