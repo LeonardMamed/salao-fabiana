@@ -267,10 +267,10 @@ nav.tabs button[aria-current=page]{color:var(--acc)}
    API_URL: endereço do App da Web da planilha (termina em /exec). Vazio = modo demonstração.
    O PIN NÃO fica aqui (este arquivo é público): o app pede o PIN na primeira vez e guarda só no celular.
    NOME_SALAO: aparece no topo do app e nas mensagens para as clientes. */
-const API_URL='';
+const API_URL='https://script.google.com/macros/s/AKfycbzymoUoYzI7OYfB1Bvl9Ipj-f2ps_Xl55M3anIFhMaAUuNo3fISM6AD2fW4AbatYgOeMw/exec';
 const NOME_SALAO='Salão da Fabiana';
 const ATUALIZA_A_CADA_MIN=1;
-const DEMO=!API_URL='https://script.google.com/macros/s/AKfycbzymoUoYzI7OYfB1Bvl9Ipj-f2ps_Xl55M3anIFhMaAUuNo3fISM6AD2fW4AbatYgOeMw/exec';
+const DEMO=!API_URL;
 
 const $=id=>document.getElementById(id);
 const pad=n=>String(n).padStart(2,'0');
